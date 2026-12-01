@@ -39,8 +39,21 @@ def parse_platform(user_agent: str) -> str:
     return "Unknown"
 
 
+# Return the Database type in use.
+def db_in_use(db_in_use: int) -> str:
+    if db_in_use == 0:
+        return "No DB"
+    elif db_in_use == 1:
+        return "SQLite"
+    elif db_in_use == 2:
+        return "PostgreSQL"
+    else:
+        return "Unknown"
+
+
+
 """ how to use:
- # Get browser info at startup for logging purposes. Haha! that only makes on the client
+ # Get browser info at startup for logging purposes. not sure if this works.
     fake_headers = {"user-agent": "Startup/1.0"}
     class _DummyRequest:
         def __init__(self, headers):

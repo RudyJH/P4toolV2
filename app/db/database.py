@@ -9,6 +9,8 @@
     Meant to be DB agnostic, but currently configured for None, SQLLite or 
     PostgreSQL with asyncpg.
     The database URL is loaded from environment variables or a .env file.
+    CRUD stands for Create, Read, Update, and Delete, which are the
+    four basic functions used to manage persistent data in a database.
      """
 
 from typing import AsyncGenerator

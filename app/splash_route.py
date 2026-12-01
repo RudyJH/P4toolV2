@@ -91,3 +91,18 @@ def render_health_page(
             "status": status,
         },
     )
+
+
+def render_ppp_profiles(
+    request: Request,
+    *,
+    people_screen: str,
+):
+    """Render the PPP profiles screen."""
+    return templates.TemplateResponse(
+        request=request,
+        name="PPP_Profiles.html",
+        context={
+            "people_screen": people_screen,
+        },
+    )
