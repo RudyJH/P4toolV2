@@ -27,7 +27,10 @@
             - On Windows: `python -m venv venv` and `venv\Scripts\activate`
             - On macOS/Linux: `python3 -m venv venv` and `source venv/bin/activate`
 
-      2. If runing with DB: check if PostgreSQL is tunning and user: ppp_user  -
+      2. DB Modes: 0 - no DB, skip
+                   1 - Running with SQLLite....
+                   2 - Runing PostgreSQL - check is server is running
+                                           and user: ppp_user is configured  -
         - . DB init in process - need first time init logic
       3. To run or restart the app, follow these steps:
          -  Run the app in this folder: v1/app/ using the command:
@@ -48,13 +51,19 @@ import time
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.core.config import settings
+# importing SETTTINGS sets environment variables and reads .env file if present
+from app.core.config import settings 
 from app.db.database import engine, Base
 from app.routers import users
-from app.splash_route import render_splash
+from app.splash_route import (
+    render_dashboard,
+    render_health_page,
+    render_ppp_profiles,
+    render_splash,
+)
 
 from app.utils import ppp_utils
 
@@ -65,8 +74,11 @@ SPLASH_SCREEN = "Public Policy and Personality Profile tool"
 startup_time = None
 
 # 0: No DB, testing and development mode; 1: SQLite; 2: PostgreSQL
-DB_INIT = int(os.getenv("DB_INIT", "0"))
+DB_INIT = int(settings.DB_INIT)
+print(f"*** DB in use {ppp_utils.db_in_use(DB_INIT)} ***")  #
+
 DB_ROUTER_ENABLED = DB_INIT != 0
+DB_INIT_ERROR = None
 
 # Debug and Dev command loop for testing and development purposes
 command_loop_stop = threading.Event()
@@ -87,9 +99,16 @@ def command_loop(stop_event: threading.Event) -> None:
                 print("\n*** Exit command received. Stopping command loop. ***")
                 stop_event.set()
                 break
-                            
-            print(f"\nYou entered: {command} - doing nothing ")
+            elif command.lower() == "q":
+               # Send SIGQUIT signal to the current process to trigger a graceful shutdown
+                print("\n*** Quit command received. Send SIGQUIT to Server. ***")
+                app.post("/shutdown")  # Trigger shutdown endpoint
+                stop_event.set()
+                break
+            else:            
+                print(f"\nYou entered: {command} - doing nothing ")
     print("\n*** Command loop stopped. ***")
+    exit(0)  # Exit the command loop thread gracefully
 
 # Here is where the action starts. 
 # The FastAPI app is created, CORS middleware is added, and the lifespan
@@ -105,19 +124,29 @@ async def lifespan(app: FastAPI):
 
     # Get platform and System we are running on. 
     user_agent: str = f"Startup/1.0 ({sys.platform})"
-   #  print(" Platform and Browser Info: ", ppp_utils.get_browser_info(user_agent ) ) # dev log  # fix later
+
+    print(" Platform and Browser Info: ", ppp_utils.parse_browser(user_agent), ppp_utils.parse_platform(user_agent))
 
     if DB_INIT:
-        # Startup — create tables (use Alembic in production)
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+        try:
+            # Startup — create tables (use Alembic in production)
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            print("*** Database initialized successfully ***")
+        except Exception as exc:  # pragma: no cover - app should continue in degraded mode
+            global DB_INIT_ERROR, DB_ROUTER_ENABLED
+            DB_INIT_ERROR = exc
+            DB_ROUTER_ENABLED = False
+            print(f"*** Database initialization failed: {exc} ***")
+            print("*** Continuing without DB routes in dev mode. ***")
     else:
         print("*** DB initialization skipped because DB_INIT=0 ***")
 
     command_thread = threading.Thread(target=command_loop, args=(command_loop_stop,), daemon=True)
-    command_thread.start()
+    command_thread.start()  # start the command loop in a separate thread for development purposes
 
-    yield
+    yield  # and this startup code waits here for the app to run. 
+    # The lifespan context manager will resume here when the app is shutting down.
 
     # normal shutdown processes
     
@@ -128,13 +157,15 @@ async def lifespan(app: FastAPI):
         # Shutdown — dispose connection pool
         await engine.dispose()
     print("*** Server Exited ***")
-    
+  # And all done.  
 
+# Create the FastAPI app instance with the defined lifespan context manager.
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.VERSION,
-    description="PostgreSQL CRUD API — Users  |  Python 3 + FastAPI + SQLAlchemy 2",
-    lifespan=lifespan,
+    description="Database CRUD API — Users  |  Python 3 + FastAPI + SQLAlchemy 2",
+    lifespan=lifespan,  # What signals are available for graceful shutdown?
+      #   SIGINT, SIGTERM, SIGQUIT, SIGHUP, SIGUSR1, SIGUSR2
 )
 
 app.add_middleware(
@@ -147,6 +178,10 @@ app.add_middleware(
 
 # Mount the static directory
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon() -> FileResponse:
+    return FileResponse("static/favicon.ico")
 
 # adding a middleware to set a cookie named "connected_token" 
 # with a timestamp value for each HTTP request.
@@ -169,7 +204,8 @@ if DB_ROUTER_ENABLED:
 else:
     print("*** Users CRUD routes disabled because DB_ROUTER_ENABLED=0 ***")
 
-
+# handle the inital splash screen and health check endpoints.
+# ToDo: add a shutdown endpoint for graceful shutdown from the command loop.
 @app.get("/", response_class=HTMLResponse, tags=["meta"])
 async def splash_screen(request: Request):
     """Splash screen with application startup info."""
@@ -186,13 +222,59 @@ async def splash_screen(request: Request):
     )
 
 
+@app.get("/dashboard", tags=["meta"])
+async def dashboard_page(request: Request):
+    """Simple DB dashboard page for quick status checks."""
+    return render_dashboard(
+        request,
+        app_name=settings.APP_NAME,
+        version=settings.VERSION,
+        db_router_enabled=DB_ROUTER_ENABLED,
+        db_init=DB_INIT,
+        db_error=str(DB_INIT_ERROR) if DB_INIT_ERROR else None,
+        connected=DB_ROUTER_ENABLED and DB_INIT_ERROR is None,
+    )
+
+
+@app.get("/health-page", tags=["meta"])
+async def health_page(request: Request):
+    """Simple HTML health page with navigation back home."""
+    return render_health_page(
+        request,
+        app_name=settings.APP_NAME,
+        version=settings.VERSION,
+        db_init=DB_INIT,
+        db_ready=DB_ROUTER_ENABLED and DB_INIT_ERROR is None,
+        db_error=str(DB_INIT_ERROR) if DB_INIT_ERROR else None,
+        connected_at=f"connected:{datetime.timestamp(datetime.now())}",
+        status="ok" if DB_ROUTER_ENABLED and DB_INIT_ERROR is None else "degraded",
+    )
+
+
+@app.get("/PPP_profiles", tags=["meta"])
+@app.get("/PPP-profiles", tags=["meta"], include_in_schema=False)
+@app.get("/PPP-Profile", tags=["meta"], include_in_schema=False)
+async def ppp_profiles(request: Request):
+    """Display PPP profiles."""
+    return render_ppp_profiles(
+        request,
+        people_screen="Public Personalities",
+        # version=settings.VERSION,
+    )
+
+
+# Health check endpoint to verify the application is running and the database connection status.
+# The health check endpoint returns a JSON response with the application status, version, database connection status, and any database initialization errors.
+# handles Event
 @app.get("/health", tags=["meta"])
 async def health():
     return {
         "status": "ok",
         "version": settings.VERSION,
-        "connected": True,
-        "connected_at " : f"connected:{datetime.timestamp(datetime.now( ))}"
-#  old        "connected_at": datetime.utcnow().isoformat() + "Z", # looking for a current datestamp interface...
+        "connected": DB_ROUTER_ENABLED and DB_INIT_ERROR is None,
+        "db_init": DB_INIT,
+        "db_ready": DB_ROUTER_ENABLED and DB_INIT_ERROR is None,
+        "db_error": str(DB_INIT_ERROR) if DB_INIT_ERROR else None,
+        "connected_at": f"connected:{datetime.timestamp(datetime.now())}"
     }
 # end 

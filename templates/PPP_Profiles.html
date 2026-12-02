@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}{{ people_screen }}{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{{ url_for('static', path='css/splash.css') }}">
+{% endblock %}
+
+{% block content %}
+    <main class="PPP-Profile-container">
+        <h1>{{ people_screen }}</h1>
+        <div class="app-info">
+            <div class="info-row">
+                <p>Scrolling list of PPP Profiles</p>
+            </div>
+        </div>
+       <nav class="navigation" aria-label="Application links">
+            <a href="/">Home</a>
+            <a href="/dashboard">Dashboard</a>
+
+        </nav>
+    </main>
+{% endblock %}
