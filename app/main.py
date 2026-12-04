@@ -40,7 +40,6 @@
     """
 
 
-
 from contextlib import asynccontextmanager
 from datetime import datetime
 import os
@@ -57,7 +56,7 @@ from fastapi.staticfiles import StaticFiles
 # importing SETTTINGS sets environment variables and reads .env file if present
 from app.core.config import settings 
 from app.db.database import engine, Base
-from app.routers import users
+from app.routers import pundents, users
 from app.splash_route import (
     render_dashboard,
     render_health_page,
@@ -201,6 +200,7 @@ async def connected_cookie_middleware(request: Request, call_next):
 
 if DB_ROUTER_ENABLED:
     app.include_router(users.router, prefix="/api/v1")  # check this
+    app.include_router(pundents.router, prefix="/api/v1")
 else:
     print("*** Users CRUD routes disabled because DB_ROUTER_ENABLED=0 ***")
 

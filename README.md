@@ -26,6 +26,15 @@ creation. PostgreSQL is the supported database for CRUD mode.
 
 See [POSTGRES_SETUP.md](POSTGRES_SETUP.md) for database setup details.
 
+## Pundent CSV
+
+With database routes enabled, `GET /api/v1/pundents/csv` downloads the
+`pundent_table` contents as CSV. `PUT /api/v1/pundents/csv` accepts a
+`text/csv` request body and replaces the table contents. The CSV header must
+contain every table column exactly once; malformed data and database
+constraint violations leave the existing rows unchanged. User-table CSV
+operations are not exposed.
+
 ## Project layout
 
 - `app/` - FastAPI application, database layer, routes, models, and schemas
@@ -33,3 +42,11 @@ See [POSTGRES_SETUP.md](POSTGRES_SETUP.md) for database setup details.
 - `static/` and `templates/` - splash page assets
 - `tests/` - API tests
 - `scripts/` - local setup and database utility scripts
+
+### Misc Notes from watching Pilot Chat:
+ 
+   PYTHONPATH=. DATABASE_URL='sqlite+aiosqlite:///:memory:' DB_INIT=1 .venv/bin/pytest -q tests/pundents_csv_tests.py tests/users_tests.py
+
+   
+   
+
